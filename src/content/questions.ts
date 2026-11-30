@@ -275,6 +275,62 @@ export const QUESTIONS: Question[] = [
     explanation: "Turning rows into columns is called a **pivot**. Standard SQL has no PIVOT keyword (SQL Server and Oracle do), so the portable way is one SUM(CASE …) per column. The WHERE filter runs before grouping, so cancelled and pending orders never reach the sums. Interviewers ask this often, as \"monthly sales per product as columns\".",
   },
 
+  // ---------- Locks (each answer runs inside a transaction, so pg_locks shows what it took) ----------
+  {
+    kind: "sql", id: "lock-mode-update", title: "Which table lock does UPDATE take?", level: "easy", stage: "transactions", tags: ["locks", "pg_locks"],
+    prompt: "Every statement also locks the table it uses. Run an `UPDATE` on product 1 that changes nothing (`SET stock = stock`). Then, from `pg_locks` (Postgres's list of current locks), return one column, `mode`: the lock modes held on the `products` table.",
+    hint: "Two statements. In the second, filter pg_locks with `relation = 'products'::regclass` (::regclass turns a table name into its id).",
+    solution: "UPDATE products SET stock = stock WHERE id = 1;\nSELECT mode FROM pg_locks WHERE relation = 'products'::regclass;",
+    ordered: false,
+    explanation: "`UPDATE`, `INSERT`, `DELETE` and `MERGE` take **ROW EXCLUSIVE** (`RowExclusiveLock`) on their table. Despite the name, it doesn't block other writers or readers: it only says \"I'm changing rows inside\", so that `CREATE INDEX`, `ALTER TABLE` and the like wait. The rows themselves get row locks, which `pg_locks` doesn't list. [The lesson](/topics/transactions#table-locks).",
+    related: [{ app: "structura", topic: "locking" }],
+  },
+  {
+    kind: "sql", id: "lock-mode-for-update", title: "A row lock's mark on the table", level: "easy", stage: "transactions", tags: ["locks", "FOR UPDATE"],
+    prompt: "Lock order 1 for an update that won't change its key: `SELECT id FROM orders WHERE id = 1` with the right row-lock level. Then return one column, `mode`: the lock modes held on the `orders` table from `pg_locks`.",
+    hint: "The level for \"changing it, but not its key\" is FOR NO KEY UPDATE.",
+    solution: "SELECT id FROM orders WHERE id = 1 FOR NO KEY UPDATE;\nSELECT mode FROM pg_locks WHERE relation = 'orders'::regclass;",
+    ordered: false,
+    explanation: "Every locking read (`FOR UPDATE`, `FOR NO KEY UPDATE`, `FOR SHARE`, `FOR KEY SHARE`) takes **ROW SHARE** (`RowShareLock`) on the table: a mark saying \"I hold row locks inside\". The row lock itself is stored in the row, so `pg_locks` doesn't show it. Any of the four levels gives the same answer here, but NO KEY UPDATE is the one a plain `UPDATE` uses, so it doesn't block foreign-key checks from new order items. [The lesson](/topics/transactions#row-lock-levels-key-share-to-update).",
+    related: [{ app: "structura", topic: "locking" }],
+  },
+  {
+    kind: "sql", id: "lock-table-share", title: "Freeze a table for writers only", level: "medium", stage: "transactions", tags: ["locks", "LOCK TABLE"],
+    prompt: "A price report must see `products` without any writes happening, but other readers (and another report doing the same) must not be blocked. Take that table lock with `LOCK TABLE`, then return one column, `mode`: the lock modes held on `products` from `pg_locks`.",
+    hint: "LOCK TABLE products IN … MODE. The mode that blocks ROW EXCLUSIVE (writes) but not itself is SHARE.",
+    solution: "LOCK TABLE products IN SHARE MODE;\nSELECT mode FROM pg_locks WHERE relation = 'products'::regclass;",
+    ordered: false,
+    explanation: "**SHARE** (`ShareLock`) conflicts with ROW EXCLUSIVE, so every `INSERT`, `UPDATE` and `DELETE` waits, while `SELECT` (ACCESS SHARE) and a second SHARE lock go ahead. `SHARE ROW EXCLUSIVE` would also stop writes, but it conflicts with itself, so two reports couldn't run together. Never write `LOCK TABLE products` without a mode: that's ACCESS EXCLUSIVE, which blocks even reads. [The lesson](/topics/transactions#table-locks).",
+    related: [{ app: "structura", topic: "locking" }],
+  },
+  {
+    kind: "sql", id: "lock-alter-table", title: "The migration trap: what ALTER TABLE locks", level: "medium", stage: "transactions", tags: ["locks", "ALTER TABLE", "migrations"],
+    prompt: "Add a column `coupon` of type `text` to `products`. Then return one column, `mode`: the lock modes held on `products` from `pg_locks`. (Your answer is rolled back, so the table isn't really changed.)",
+    hint: "ALTER TABLE products ADD COLUMN …; then the same pg_locks query as before.",
+    solution: "ALTER TABLE products ADD COLUMN coupon text;\nSELECT mode FROM pg_locks WHERE relation = 'products'::regclass;",
+    ordered: false,
+    explanation: "**ACCESS EXCLUSIVE** (`AccessExclusiveLock`): the strongest mode, which blocks even a plain `SELECT`. The change itself takes milliseconds (no table rewrite for a column without a default, since Postgres 11). The danger is *waiting*: if a 2-minute query is running, the `ALTER` waits, and every new query on the table queues behind it. Run `SET lock_timeout = '3s'` first and retry on timeout. [The migration trap](/topics/transactions#table-locks).",
+    related: [{ app: "structura", topic: "locking" }],
+  },
+  {
+    kind: "sql", id: "lock-timeout", title: "Set a lock timeout for one transaction", level: "easy", stage: "transactions", tags: ["locks", "lock_timeout", "migrations"],
+    prompt: "Before a migration, make any statement in this transaction give up after waiting 3 seconds for a lock, without changing the setting for other transactions. Then show the setting: return one column, `lock_timeout`.",
+    hint: "SET LOCAL changes a setting until the transaction ends. SHOW reads it back.",
+    solution: "SET LOCAL lock_timeout = '3s';\nSHOW lock_timeout;",
+    ordered: false,
+    explanation: "`lock_timeout` limits how long a statement **waits** for a lock; then it fails with \"canceling statement due to lock timeout\", and your migration tool retries a moment later. `statement_timeout` is different: it limits how long a statement **runs**. `SET LOCAL` lasts only until COMMIT or ROLLBACK; plain `SET` lasts for the whole connection, which a pool would hand to the next request.",
+    related: [{ app: "structura", topic: "locking" }],
+  },
+  {
+    kind: "sql", id: "advisory-lock", title: "Only one server runs the job", level: "medium", stage: "transactions", tags: ["locks", "advisory lock"],
+    prompt: "Ten servers start the nightly payout job at once; job number 42 must run on only one. Try to take a transaction-level advisory lock on 42 **without waiting**. Then return three columns from `pg_locks` for advisory locks: `locktype`, `objid` and `mode`.",
+    hint: "pg_try_advisory_xact_lock(42) returns true or false at once. Then filter pg_locks with locktype = 'advisory'.",
+    solution: "SELECT pg_try_advisory_xact_lock(42);\nSELECT locktype, objid, mode FROM pg_locks WHERE locktype = 'advisory';",
+    ordered: false,
+    explanation: "An **advisory lock** is a lock on a number your app chooses; Postgres only tracks who holds it. The server that gets `true` runs the job, and the others get `false` and skip. The `_xact` version frees it when the transaction ends; if the server crashes, its connection closes and the lock is freed too, so there's no expiry time to tune as with a Redis lock. `pg_advisory_lock(42)` (no `_xact`) would last for the whole connection. [The lesson](/topics/transactions#advisory-locks).",
+    related: [{ app: "structura", topic: "locking" }],
+  },
+
   // ---------- Theory ----------
   {
     kind: "theory", id: "acid", title: "What does ACID mean?", level: "easy", stage: "transactions", tags: ["ACID"],
@@ -307,6 +363,18 @@ export const QUESTIONS: Question[] = [
     kind: "theory", id: "isolation-levels", title: "Isolation levels and anomalies", level: "hard", stage: "transactions", tags: ["isolation", "MVCC"],
     prompt: "Name the isolation levels and the anomalies each one prevents.",
     answer: "The **isolation level** sets how much one transaction can see of others running at the same time. Stricter levels prevent more anomalies (wrong results caused by timing) but conflict more.\n\nThe anomalies:\n\n- **Dirty read**: you read a change another transaction hasn't committed yet (and may roll back).\n- **Non-repeatable read**: you read a row twice and get different values, because someone committed in between.\n- **Phantom**: you run the same `WHERE` twice and new rows appear.\n- **Write skew**: two transactions each check a rule, both pass, and together they break it (two doctors both go off call because each saw the other on call).\n\n| Level | Dirty read | Non-repeatable read | Phantom | Write skew |\n| --- | --- | --- | --- | --- |\n| Read Uncommitted | allowed by the SQL standard; Postgres runs it as Read Committed | possible | possible | possible |\n| Read Committed (Postgres default) | prevented | possible | possible | possible |\n| Repeatable Read | prevented | prevented | prevented in Postgres | possible |\n| Serializable | prevented | prevented | prevented | prevented |\n\nAt **Serializable**, Postgres lets transactions run and cancels one with a \"could not serialize\" error when they conflict, so your app must retry it.\n\n> 💡 The **lost update** (two people do `stock = stock - 1` from the same old value) is fixed at any level by updating in one statement, `UPDATE … SET stock = stock - 1`, or by locking the row first with `SELECT … FOR UPDATE`.\n\nThe full explanation, with examples you can run: [the lesson](/topics/transactions#isolation-levels-and-anomalies).",
+    related: [{ app: "structura", topic: "locking" }],
+  },
+  {
+    kind: "theory", id: "row-lock-levels", title: "Postgres's four row-lock levels", level: "medium", stage: "transactions", tags: ["locks", "FOR UPDATE"],
+    prompt: "Name Postgres's four row-lock levels. A customer places an order while their city is being updated: does either wait?",
+    answer: "From weakest to strongest:\n\n| Level | Promise | Taken by |\n| --- | --- | --- |\n| `FOR KEY SHARE` | Don't delete the row or change its key | Foreign-key checks |\n| `FOR SHARE` | Nobody may change the row | You |\n| `FOR NO KEY UPDATE` | I'm changing it, but not its key | Plain `UPDATE` |\n| `FOR UPDATE` | I'm changing or deleting it, key included | `DELETE`, key updates, you |\n\n**Conflicts:** KEY SHARE blocks only UPDATE. SHARE blocks NO KEY UPDATE and UPDATE. NO KEY UPDATE blocks SHARE, NO KEY UPDATE and UPDATE. UPDATE blocks all four.\n\n**The order and the city update don't wait.** Inserting the order checks the foreign key with `FOR KEY SHARE` on the customer row; the city update takes `FOR NO KEY UPDATE`; those two don't conflict. Only deleting the customer, or changing their `id`, would wait. Postgres split the levels in 9.3 so busy parent rows don't become queues.\n\nA plain `SELECT` takes no row lock at all. [The lesson](/topics/transactions#row-lock-levels-key-share-to-update).",
+    related: [{ app: "structura", topic: "locking" }],
+  },
+  {
+    kind: "theory", id: "table-lock-modes", title: "Table locks: who blocks whom", level: "medium", stage: "transactions", tags: ["locks", "migrations"],
+    prompt: "Which table locks do SELECT, UPDATE, CREATE INDEX and ALTER TABLE take, and which of them block each other?",
+    answer: "| Statement | Table lock | Blocks |\n| --- | --- | --- |\n| `SELECT` | ACCESS SHARE | only ACCESS EXCLUSIVE |\n| `UPDATE`, `INSERT`, `DELETE` | ROW EXCLUSIVE | SHARE and stronger (index builds, triggers, ALTER) |\n| `CREATE INDEX` | SHARE | all writes, until it's built |\n| `CREATE INDEX CONCURRENTLY` | SHARE UPDATE EXCLUSIVE | other maintenance only; writes go on |\n| most `ALTER TABLE`, `DROP`, `TRUNCATE`, `VACUUM FULL` | ACCESS EXCLUSIVE | everything, even `SELECT` |\n\nSo `SELECT` and `UPDATE` never block each other at the table level; only their rows can clash. A plain `CREATE INDEX` freezes writes, and `ALTER TABLE` freezes everything.\n\nThe interview trap: an `ALTER TABLE` that waits for a long query makes every new query wait behind it. Set `lock_timeout` and retry. [The lesson](/topics/transactions#table-locks).",
     related: [{ app: "structura", topic: "locking" }],
   },
   {
