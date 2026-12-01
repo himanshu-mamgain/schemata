@@ -331,6 +331,62 @@ export const QUESTIONS: Question[] = [
     related: [{ app: "structura", topic: "locking" }],
   },
 
+  // ---------- Pagination (shop orders: about 4 share each date, so ties matter) ----------
+  {
+    kind: "sql", id: "offset-page", title: "Page 3 with OFFSET", level: "easy", stage: "indexing", tags: ["pagination", "LIMIT", "OFFSET"],
+    prompt: "The orders list shows 10 orders a page, newest first: by `order_date`, newest first, and by `id`, highest first, when dates are equal. Return page 3 with `LIMIT` and `OFFSET`: two columns, `id` and `order_date`, in that order.",
+    hint: "Page 3 skips pages 1 and 2: OFFSET (3 − 1) × 10.",
+    solution: "SELECT id, order_date\nFROM orders\nORDER BY order_date DESC, id DESC\nLIMIT 10 OFFSET 20;",
+    ordered: true,
+    explanation: "`OFFSET 20` skips 2 pages of 10. It's the simplest way to page, but Postgres still reads all 20 skipped rows and throws them away. On page 6,000 of a big table that is 120k rows for 20 results, which is why deep pages get slow. Next: [the same list with keyset pagination](/questions/keyset-next-page).",
+    related: [{ app: "structura", topic: "pagination" }],
+  },
+  {
+    kind: "sql", id: "keyset-next-page", title: "The next page with keyset pagination", level: "medium", stage: "indexing", tags: ["pagination", "keyset"],
+    prompt: "Same list: 10 orders a page, newest `order_date` first, then highest `id`. Page 1 ended with order **1179**, placed on **2025-12-29**. Return page 2 **without OFFSET**: start after that row. Two columns, `id` and `order_date`.",
+    hint: "A row comparison: WHERE (order_date, id) < ('2025-12-29', 1179), with the same ORDER BY and LIMIT 10.",
+    solution: "SELECT id, order_date\nFROM orders\nWHERE (order_date, id) < ('2025-12-29', 1179)\nORDER BY order_date DESC, id DESC\nLIMIT 10;",
+    ordered: true,
+    explanation: "This is **keyset** (cursor) pagination: the client keeps the last row's sort key and asks for the rows after it. `(order_date, id) < (…, …)` compares the date first and the id only on equal dates, which is exactly \"comes after this row\" in a newest-first list. With an index on `(order_date DESC, id DESC)`, Postgres jumps straight there, so every page costs the same however deep it is. The page starts with orders 814, 449 and 84: same date as 1179, smaller ids. [The lesson](/topics/indexing#pagination-offset-vs-keyset).",
+    related: [{ app: "structura", topic: "pagination" }],
+  },
+  {
+    kind: "sql", id: "keyset-ties", title: "The orders a date-only cursor skips", level: "medium", stage: "indexing", tags: ["pagination", "keyset", "ties"],
+    prompt: "A developer paged by date alone: page 2 was `WHERE order_date < '2025-12-29'`, after page 1 ended with order **1179** on **2025-12-29**. Return the orders that query skips for ever: orders from that same date that should come after 1179 in the list (newest date first, then highest id). One column, `id`, highest first.",
+    hint: "Same date, and a smaller id than 1179.",
+    solution: "SELECT id\nFROM orders\nWHERE order_date = '2025-12-29' AND id < 1179\nORDER BY id DESC;",
+    ordered: true,
+    explanation: "Orders 814, 449 and 84 share 2025-12-29 with order 1179, so `order_date < '2025-12-29'` jumps over them; with `<=`, order 1179 would repeat instead. That's why the sort key needs a unique tie-breaker, usually the primary key, compared as a row: `(order_date, id) < ('2025-12-29', 1179)`. Also wrong: `order_date < … AND id < …`, which drops older orders that happen to have a bigger id. [The lesson](/topics/indexing#pagination-offset-vs-keyset).",
+    related: [{ app: "structura", topic: "pagination" }],
+  },
+  {
+    kind: "sql", id: "keyset-previous-page", title: "Going back a page with keyset", level: "hard", stage: "indexing", tags: ["pagination", "keyset", "subquery"],
+    prompt: "Same list: 10 a page, newest `order_date` first, then highest `id`. Page 3 starts with order **140**, placed on **2025-12-27**. Return page 2 (the 10 orders just before it in the list) **without OFFSET**, shown newest first. Two columns, `id` and `order_date`.",
+    hint: "Flip it: rows with (order_date, id) > ('2025-12-27', 140), oldest first, LIMIT 10. Then sort those 10 back to newest first in an outer query.",
+    solution: "SELECT id, order_date FROM (\n  SELECT id, order_date\n  FROM orders\n  WHERE (order_date, id) > ('2025-12-27', 140)\n  ORDER BY order_date ASC, id ASC\n  LIMIT 10\n) AS page\nORDER BY order_date DESC, id DESC;",
+    ordered: true,
+    explanation: "To go back, take the **first** row of the current page, flip the comparison (`>`) and the order (`ASC`), and take 10: those are the 10 rows just before it, nearest first. The outer query puts them back in newest-first order (an app can reverse them in code instead). APIs return both a `next_cursor` from the last row and a `prev_cursor` from the first. [The lesson](/topics/indexing#pagination-offset-vs-keyset).",
+    related: [{ app: "structura", topic: "pagination" }],
+  },
+  {
+    kind: "sql", id: "keyset-customer", title: "One customer's orders, page 2", level: "medium", stage: "indexing", tags: ["pagination", "keyset", "composite index"],
+    prompt: "Customer 7's order history shows 3 orders a page, newest `order_date` first, then highest `id`. Page 1 ended with order **78**, placed on **2025-10-12**. Return page 2 without OFFSET: two columns, `id` and `order_date`.",
+    hint: "Add customer_id = 7 to the keyset WHERE. The index for it would be (customer_id, order_date DESC, id DESC).",
+    solution: "SELECT id, order_date\nFROM orders\nWHERE customer_id = 7\n  AND (order_date, id) < ('2025-10-12', 78)\nORDER BY order_date DESC, id DESC\nLIMIT 3;",
+    ordered: true,
+    explanation: "A filter goes in front of the key, in the query and in the index: `(customer_id, order_date DESC, id DESC)`. Postgres then finds customer 7's part of the index, jumps to the cursor inside it and reads 3 entries. [Composite indexes](/topics/indexing#composite-indexes-and-the-leftmost-prefix-rule) explain why the column order matters.",
+    related: [{ app: "structura", topic: "pagination" }],
+  },
+  {
+    kind: "sql", id: "capped-count", title: "A total that stops counting", level: "easy", stage: "indexing", tags: ["pagination", "COUNT", "LIMIT"],
+    prompt: "The page header should say how many delivered orders there are, but on a big table counting them all is slow, so the design says \"more than 1k\" once there are over 1,000. Count delivered orders, but stop reading after 1,001 rows. One column, `count`.",
+    hint: "Count the rows of a subquery that has LIMIT 1001.",
+    solution: "SELECT count(*)\nFROM (\n  SELECT 1 FROM orders WHERE status = 'delivered' LIMIT 1001\n) AS capped;",
+    ordered: false,
+    explanation: "There are 1,200 delivered orders, but this stops at 1001, which the app shows as \"more than 1k\". `COUNT(*)` on its own reads every matching row on every request: on 1 million rows that took 77 ms, more than the page itself. Other cheap totals: the planner's estimate (`SELECT reltuples FROM pg_class WHERE relname = 'orders'`), or no total at all for infinite scroll.",
+    related: [{ app: "structura", topic: "pagination" }],
+  },
+
   // ---------- Theory ----------
   {
     kind: "theory", id: "acid", title: "What does ACID mean?", level: "easy", stage: "transactions", tags: ["ACID"],
@@ -376,6 +432,12 @@ export const QUESTIONS: Question[] = [
     prompt: "Which table locks do SELECT, UPDATE, CREATE INDEX and ALTER TABLE take, and which of them block each other?",
     answer: "| Statement | Table lock | Blocks |\n| --- | --- | --- |\n| `SELECT` | ACCESS SHARE | only ACCESS EXCLUSIVE |\n| `UPDATE`, `INSERT`, `DELETE` | ROW EXCLUSIVE | SHARE and stronger (index builds, triggers, ALTER) |\n| `CREATE INDEX` | SHARE | all writes, until it's built |\n| `CREATE INDEX CONCURRENTLY` | SHARE UPDATE EXCLUSIVE | other maintenance only; writes go on |\n| most `ALTER TABLE`, `DROP`, `TRUNCATE`, `VACUUM FULL` | ACCESS EXCLUSIVE | everything, even `SELECT` |\n\nSo `SELECT` and `UPDATE` never block each other at the table level; only their rows can clash. A plain `CREATE INDEX` freezes writes, and `ALTER TABLE` freezes everything.\n\nThe interview trap: an `ALTER TABLE` that waits for a long query makes every new query wait behind it. Set `lock_timeout` and retry. [The lesson](/topics/transactions#table-locks).",
     related: [{ app: "structura", topic: "locking" }],
+  },
+  {
+    kind: "theory", id: "offset-vs-keyset", title: "Why is page 4,000 slow?", level: "medium", stage: "indexing", tags: ["pagination", "keyset", "OFFSET"],
+    prompt: "Offset pagination gets slower after page 4,000 or so. Why, and how do you fix it?",
+    answer: "**Why:** `LIMIT 20 OFFSET 79980` (page 4,000) tells Postgres to skip 79,980 rows. An index knows the order of rows, not their position, so Postgres walks and reads every skipped row, then throws it away. The work grows with the page number. On 1 million orders: page 1 took 0.56 ms, page 4k 13.7 ms, page 6k 19.6 ms, page 50k 173 ms.\n\n**Fix: keyset (cursor) pagination.** Send the last row's sort key back, and ask for rows after it:\n\n```sql\nSELECT id, created_at, total FROM orders\nWHERE (created_at, id) < ($1, $2)\nORDER BY created_at DESC, id DESC\nLIMIT 20;\n```\n\nWith an index on `(created_at DESC, id DESC)`, Postgres jumps straight to the key and reads 20 entries: 0.44 ms at any depth.\n\n**Details interviewers ask about:**\n\n- **The tie-breaker:** `id` makes the key unique, so rows with the same time are never skipped or repeated.\n- **Drift:** new rows push offset pages down, so the next page repeats rows; cursors don't move.\n- **The cursor:** return it as an opaque base64 string, `next_cursor`, and `null` on the last page.\n- **The trade-off:** no jumping to page 4,000. Offer search, filters or \"jump to a date\" instead, or cap the depth.\n- **The total:** not `COUNT(*)` per request; use an estimate or \"more than 10k\".\n\nPractise it: [keyset next page](/questions/keyset-next-page). [The lesson](/topics/indexing#pagination-offset-vs-keyset).",
+    related: [{ app: "structura", topic: "pagination" }],
   },
   {
     kind: "theory", id: "mvcc", title: "What is MVCC?", level: "hard", stage: "internals", tags: ["MVCC", "VACUUM"],

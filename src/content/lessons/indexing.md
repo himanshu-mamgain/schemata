@@ -285,11 +285,23 @@ WHERE c.id = 7;
 
 A **Nested Loop**: one customer, then an index lookup for their 8 orders. Remove the `WHERE` and group by city, and the plan becomes a **Hash Join**: every customer meets every order, so one pass with a hash table is cheaper than 203 lookups.
 
-## N+1 queries and pagination
+## N+1 queries
 
 **N+1 queries** is a slowness that comes from application code, not SQL. A page lists 50 orders with one query, then runs one more query per order to fetch its customer: 1 + 50 = 51 round trips to the database. Each is fast, but together they're slow. Fetch everything in one query with a join, or with `WHERE customer_id IN (…)`.
 
-**Pagination**: `OFFSET` still reads every skipped row.
+## Pagination: OFFSET vs keyset
+
+**Pagination** means returning a long list a page at a time. There are two ways to ask for "the next page".
+
+**OFFSET** says "skip this many rows, then take 10". It is what page numbers turn into: page 3 of 10 a page is `OFFSET 20`.
+
+```sql
+SELECT id, order_date FROM orders
+ORDER BY order_date DESC, id DESC
+LIMIT 10 OFFSET 20;
+```
+
+It is simple, but `OFFSET` still reads every row it skips. An index knows the order of rows, not their position, so to skip 150k rows Postgres walks 150k entries and throws them away:
 
 ```sql
 CREATE TABLE big_orders AS
@@ -301,7 +313,71 @@ EXPLAIN (ANALYZE, COSTS OFF) SELECT id FROM big_orders ORDER BY id LIMIT 20 OFFS
 EXPLAIN (ANALYZE, COSTS OFF) SELECT id FROM big_orders WHERE id > 150000 ORDER BY id LIMIT 20;
 ```
 
-The first reads 150,020 rows to return 20. The second, **keyset pagination**, remembers the last id the user saw and asks for the rows after it: the index jumps straight there and reads 20. The deeper the page, the bigger the gap. The cost of keyset pagination: no "jump to page 400", only next and previous.
+The first plan reads 150,020 rows to return 20. The second reads 20. On 1 million rows, page 6,000 took 19.6 ms with `OFFSET` and 0.44 ms the second way, and the gap grows with every page.
+
+**Keyset pagination** (also called **cursor pagination**) is that second way: remember the sort key of the last row the user saw, and ask for the rows after it. Page 1 of our orders ends with order 1179, placed on 2025-12-29:
+
+```sql
+SELECT id, order_date FROM orders
+WHERE (order_date, id) < ('2025-12-29', 1179)
+ORDER BY order_date DESC, id DESC
+LIMIT 10;
+```
+
+`(order_date, id) < (…, …)` is a **row comparison**: it compares `order_date` first, and `id` only when the dates are equal. In a newest-first list it means "comes after this row". With an index on `(order_date DESC, id DESC)`, Postgres goes straight to that spot.
+
+### Why the id is in the key
+
+About 4 orders share each date. Page 1 ends in the middle of 2025-12-29: order 1179 is on page 1, and orders 814, 449 and 84 from the same day belong on page 2. Compare by date alone and they are lost:
+
+```sql
+-- Wrong: skips 814, 449 and 84, the other orders from 2025-12-29.
+SELECT id, order_date FROM orders
+WHERE order_date < '2025-12-29'
+ORDER BY order_date DESC, id DESC
+LIMIT 10;
+```
+
+With `<=` instead, order 1179 shows again. A unique tie-breaker (the primary key) gives every row an exact place. Don't split the comparison into `order_date < … AND id < …` either: that also drops older orders that happen to have a bigger id. Use the row comparison.
+
+### The previous page
+
+Flip the comparison and the order, then put the rows back in newest-first order. Page 3 starts with order 140 (2025-12-27), so page 2 is the 10 rows just before it:
+
+```sql
+SELECT id, order_date FROM (
+  SELECT id, order_date FROM orders
+  WHERE (order_date, id) > ('2025-12-27', 140)
+  ORDER BY order_date ASC, id ASC
+  LIMIT 10
+) AS page
+ORDER BY order_date DESC, id DESC;
+```
+
+### Which to use
+
+| | OFFSET | Keyset |
+| --- | --- | --- |
+| Cost of a deep page | Grows with the page number | The same for every page |
+| New rows while reading | Pages repeat rows (deleted rows get skipped) | No repeats, no gaps |
+| Jump to page 400 | Yes | No: next and previous only |
+| Needs | Nothing | A unique sort key and a matching index |
+
+Use keyset for feeds, infinite scroll, APIs and exports. `OFFSET` is fine for small admin lists.
+
+### The total
+
+"Page 3 of 150" needs a count, and `COUNT(*)` reads every row each time. On a big table, stop counting early and show "more than 1k":
+
+```sql
+SELECT count(*) FROM (
+  SELECT 1 FROM orders WHERE status = 'delivered' LIMIT 1001
+) AS capped;
+```
+
+It returns 1001, meaning "more than 1k", and never reads further. Or use the planner's estimate, `SELECT reltuples FROM pg_class WHERE relname = 'orders'`, which costs almost nothing.
+
+Practise it: [OFFSET page 3](/questions/offset-page), [the next page with keyset](/questions/keyset-next-page), [the orders ties would skip](/questions/keyset-ties), [the previous page](/questions/keyset-previous-page). The full story, with a simulator: Structura's [Pagination at Scale](https://structura-web.netlify.app/topic/pagination/?read).
 
 ## Mistakes to avoid
 

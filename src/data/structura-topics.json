@@ -248,5 +248,10 @@
     "id": "terraform-modules",
     "title": "Terraform Modules and Environments",
     "blurb": "Copied folders vs workspaces vs versioned modules: limiting damage, moving changes from dev to prod, and guarding against deletes"
+  },
+  {
+    "id": "pagination",
+    "title": "Pagination at Scale: Offset vs Cursor",
+    "blurb": "Why page 6,000 is slow with OFFSET, and how keyset cursors make every page cost the same"
   }
 ]
