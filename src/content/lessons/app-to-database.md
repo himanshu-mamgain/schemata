@@ -173,7 +173,7 @@ WHERE order_id = ANY (ARRAY[5, 185, 365, 545, 725, 905, 1085, 1265, 1445])
 ORDER BY order_id, product_id;
 ```
 
-Either way, 1 or 2 round trips instead of 10, whatever the number of orders. To catch N+1 before users do, turn on the ORM's query log in development and count the queries per page. See also [N+1 queries](/topics/indexing#n-1-queries-and-pagination).
+Either way, 1 or 2 round trips instead of 10, whatever the number of orders. To catch N+1 before users do, turn on the ORM's query log in development and count the queries per page. See also [N+1 queries](/topics/indexing#n-1-queries).
 
 ## Parameters, never string building
 
