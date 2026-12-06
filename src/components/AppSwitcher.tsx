@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LayoutGrid } from "lucide-react";
 import { ECOSYSTEM, THIS_APP, ecoRef, type EcoRef } from "../ecosystem";
+import { withBase } from "../base";
 
 /** Switch between the apps in the ecosystem. Same list as DSA Atlas and Structura. */
 export function AppSwitcher() {
@@ -32,7 +33,7 @@ export function AppSwitcher() {
           {ECOSYSTEM.map((app) => {
             const here = app.id === THIS_APP;
             return (
-              <a key={app.id} role="menuitem" className="switcher-app" href={here ? "/" : app.url} aria-current={here ? "page" : undefined}>
+              <a key={app.id} role="menuitem" className="switcher-app" href={here ? withBase("/") : app.url} aria-current={here ? "page" : undefined}>
                 <span className="switcher-dot" style={{ background: app.color }} aria-hidden>
                   {app.name[0]}
                 </span>

@@ -5,6 +5,7 @@ import { themeBootScript } from "../theme-boot";
 import { installBootScript } from "../pwa/install";
 import { accountBootScript } from "../account/config";
 import "../styles.css";
+import { withBase } from "../base";
 
 // Inter for reading (as in Structura), JetBrains Mono for code, Caveat for margin notes and hints.
 const sans = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
@@ -12,13 +13,13 @@ const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", displ
 const hand = Caveat({ subsets: ["latin"], variable: "--font-hand", display: "swap" });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://schemata-web.netlify.app"),
+  metadataBase: new URL("https://himanshu-mamgain.github.io/schemata/"),
   title: { default: "Schemata: learn databases", template: "%s · Schemata" },
   description:
     "Learn databases: a real PostgreSQL SQL editor in your browser, ER diagrams from DBML, schema design problems, interview questions from basic to advanced, a roadmap, and when to use each database.",
   applicationName: "Schemata",
   appleWebApp: { capable: true, title: "Schemata", statusBarStyle: "default" },
-  icons: { icon: "/favicon.svg", apple: "/icons/apple-touch-icon.png" },
+  icons: { icon: withBase("/favicon.svg"), apple: withBase("/icons/apple-touch-icon.png") },
   openGraph: { type: "website", siteName: "Schemata" },
 };
 

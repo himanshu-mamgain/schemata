@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { withBase } from "../base";
 
 /**
  * Registers the service worker (production only: scripts/service-worker.mjs writes it
@@ -28,7 +29,7 @@ export function Pwa() {
       else setReady(true);
     };
     sw.addEventListener("controllerchange", onChange);
-    sw.register("/sw.js").catch(() => {});
+    sw.register(withBase("/sw.js")).catch(() => {});
 
     // An installed app can stay open for days: look for a new version when it comes back.
     let last = Date.now();

@@ -19,9 +19,9 @@ export interface EcoApp {
 export const THIS_APP: EcoAppId = "schemata";
 
 export const ECOSYSTEM: EcoApp[] = [
-  { id: "dsa-atlas", name: "DSA Atlas", url: "https://dsa-atz.netlify.app", tagline: "DSA notes: brute force → optimal, complexity, revision", color: "#34d399" },
-  { id: "structura", name: "Structura", url: "https://structura-web.netlify.app", tagline: "System design you can see working", color: "#a78bfa" },
-  { id: "schemata", name: "Schemata", url: "https://schemata-web.netlify.app", tagline: "Databases: SQL editor, interview questions, roadmap", color: "#38bdf8" },
+  { id: "dsa-atlas", name: "DSA Atlas", url: "https://himanshu-mamgain.github.io/dsa-atlas", tagline: "DSA notes: brute force → optimal, complexity, revision", color: "#34d399" },
+  { id: "structura", name: "Structura", url: "https://himanshu-mamgain.github.io/structura", tagline: "System design you can see working", color: "#a78bfa" },
+  { id: "schemata", name: "Schemata", url: "https://himanshu-mamgain.github.io/schemata", tagline: "Databases: SQL editor, interview questions, roadmap", color: "#38bdf8" },
 ];
 
 export const appUrl = (id: EcoAppId) => ECOSYSTEM.find((a) => a.id === id)!.url;

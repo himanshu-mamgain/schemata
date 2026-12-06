@@ -5,6 +5,7 @@
 import { PGlite, type Results } from "@electric-sql/pglite";
 import { DATASETS, SHOP_SQL, cleanScript } from "./datasets";
 import { toDbml, type CatalogColumn, type CatalogConstraint } from "../erd/fromSchema";
+import { withBase } from "../base";
 
 export interface QueryResult {
   fields: string[];
@@ -30,9 +31,9 @@ const wasm = (url: string) =>
 /** PGlite's WebAssembly and files, served from public/pglite/ (see scripts/pglite-assets.mjs). */
 async function assets() {
   const [pgliteWasmModule, initdbWasmModule, fsBundle] = await Promise.all([
-    wasm("/pglite/pglite.wasm"),
-    wasm("/pglite/initdb.wasm"),
-    fetch("/pglite/pglite.data").then((r) => r.blob()),
+    wasm(withBase("/pglite/pglite.wasm")),
+    wasm(withBase("/pglite/initdb.wasm")),
+    fetch(withBase("/pglite/pglite.data")).then((r) => r.blob()),
   ]);
   return { pgliteWasmModule, initdbWasmModule, fsBundle };
 }

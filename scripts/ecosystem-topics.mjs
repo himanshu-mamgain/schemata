@@ -3,7 +3,7 @@
 // If the download fails, the saved copy is kept.
 import { readFile, writeFile } from "node:fs/promises";
 
-const SOURCES = [{ url: "https://structura-web.netlify.app/topics.json", out: "../src/data/structura-topics.json" }];
+const SOURCES = [{ url: "https://himanshu-mamgain.github.io/structura/topics.json", out: "../src/data/structura-topics.json" }];
 
 for (const { url, out } of SOURCES) {
   const file = new URL(out, import.meta.url);
