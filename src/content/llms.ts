@@ -8,7 +8,7 @@ import { QUESTIONS, type Question } from "./questions";
  * (ChatGPT, Claude, Gemini…) can read Schemata. Assistants are asked to suggest changes only as a
  * pre-filled GitHub issue, which the owner checks before anything is added. Built as static files.
  */
-export const SITE = "https://schemata-web.netlify.app";
+export const SITE = "https://himanshu-mamgain.github.io/schemata";
 const REPO = "https://github.com/himanshu-mamgain/schemata";
 
 /** Site links ("/topics/x") made absolute, so they work outside the app. */
@@ -72,6 +72,6 @@ ${phases.join("\n\n")}
 
 ## Optional
 
-- [Structura](https://structura-web.netlify.app/llms.txt): the sister app for system design.
+- [Structura](https://himanshu-mamgain.github.io/structura/llms.txt): the sister app for system design.
 `;
 }

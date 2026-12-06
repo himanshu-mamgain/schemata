@@ -2,7 +2,7 @@
 
 Learn databases by running them. A real PostgreSQL runs in your browser tab ([PGlite](https://github.com/electric-sql/pglite)), so there is no backend: Netlify only serves static files.
 
-Part of the same family as [DSA Atlas](https://dsa-atz.netlify.app) and [Structura](https://structura-web.netlify.app). See [docs/ecosystem.md](docs/ecosystem.md).
+Part of the same family as [DSA Atlas](https://himanshu-mamgain.github.io/dsa-atlas) and [Structura](https://himanshu-mamgain.github.io/structura). See [docs/ecosystem.md](docs/ecosystem.md).
 
 ## What's inside
 
@@ -27,20 +27,22 @@ npm test           # every SQL solution on the shop data, every design answer ag
 npm run build      # typecheck + static export into out/ + service worker
 ```
 
-## Deploy (Netlify)
+## Deploy (GitHub Pages)
 
-Schemata is a Next.js app exported as static files (`output: "export"`): every topic and question is its own prerendered page, and Postgres runs in the browser, so there is no server. `netlify.toml` has everything: build `npm run build`, publish `out`. Name the site `schemata-web` so the URL matches the ecosystem list (`https://schemata-web.netlify.app`).
+Published to **https://himanshu-mamgain.github.io/schemata/** by `.github/workflows/pages.yml` on every push to `main` (built with `BASE_PATH=/schemata/`: Next's `basePath`, and `src/base.ts` for the paths Next doesn't touch). `.github/workflows/ci.yml` (**Check**) runs the tests and the same build on every pull request. Netlify went down for good in December 2026.
+
+Schemata is a Next.js app exported as static files (`output: "export"`): every topic and question is its own prerendered page, and Postgres runs in the browser, so there is no server. `netlify.toml` has everything: build `npm run build`, publish `out`. Name the site `schemata-web` so the URL matches the ecosystem list (`https://himanshu-mamgain.github.io/schemata`).
 
 After `next build`, `scripts/flatten-segments.mjs` copies Next's prefetch files to the names its client requests, and `scripts/service-worker.mjs` writes `out/sw.js` (Workbox) to precache the site. PGlite's WebAssembly is copied to `public/pglite/` (`scripts/pglite-assets.mjs`) and loaded from there. App icons are generated from `public/favicon.svg` with `npm run icons`.
 
-Older query-string links (`/?topic=…`, `/?q=…`, `/?page=…`) redirect to the new addresses (`netlify.toml`, and in the browser `src/routes.ts`).
+Older query-string links (`/?topic=…`, `/?q=…`, `/?page=…`) redirect to the new addresses (in the browser, `src/routes.ts`).
 
 The build refreshes `src/data/structura-topics.json` from Structura (if that fails, the saved copy is used), and publishes `/topics.json` with a CORS header so the other apps can link here.
 
 ## Studia account
 
 Schemata shares one account with Structura and DSA Atlas: **Studia**. You sign in with GitHub on
-the Studia site (`studia-hub.netlify.app`), and your progress is kept in Supabase (a hosted
+the Studia site (`https://himanshu-mamgain.github.io/studia/`), and your progress is kept in Supabase (a hosted
 Postgres database with sign-in built in), one row per app in the `app_progress` table. The table,
 its security rules and the setup steps live in the `studia` repo (`docs/accounts.md`).
 
@@ -60,13 +62,13 @@ How it syncs (`src/account/`):
   Studia sends them back. Offline, after a failed sign-in, and for search engines, it doesn't.
 - The Supabase code is a separate chunk, loaded only when this browser is signed in or signing in.
 
-Netlify environment variables (read at build time):
+GitHub Actions variables (Settings → Secrets and variables → Actions → Variables; read at build time):
 
 | Variable | Value |
 | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | the Supabase Project URL |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | the publishable key: public by design (row-level security decides what each user may read or write). Leave "Contains secret values" unticked, or Netlify's secrets scan stops the build |
-| `NEXT_PUBLIC_STUDIA_URL` | `https://studia-hub.netlify.app`: sign in and out there |
+| `NEXT_PUBLIC_STUDIA_URL` | `https://himanshu-mamgain.github.io/studia`: sign in and out there |
 | `NEXT_PUBLIC_REQUIRE_SIGN_IN` | `true` to send signed-out visitors to Studia's login first |
 
 Without the first two the account button is hidden and nothing is loaded. Tests: `npm test`

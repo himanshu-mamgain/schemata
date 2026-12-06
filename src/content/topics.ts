@@ -1,6 +1,6 @@
 /**
  * Schemata's public topic list, published as /topics.json (with a CORS header) so
- * DSA Atlas and Structura can link here: https://schemata-web.netlify.app/?topic=<id>.
+ * DSA Atlas and Structura can link here: https://himanshu-mamgain.github.io/schemata/?topic=<id>.
  * Ids are roadmap stage ids and database ids. Keep them stable.
  */
 import { ROADMAP } from "./roadmap";

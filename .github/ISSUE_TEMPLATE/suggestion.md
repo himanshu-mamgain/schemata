@@ -5,7 +5,7 @@ title: "Suggestion: "
 labels: suggestion
 ---
 
-**Page:** <!-- the Schemata page, for example https://schemata-web.netlify.app/topics/indexing -->
+**Page:** <!-- the Schemata page, for example https://himanshu-mamgain.github.io/schemata/topics/indexing -->
 
 **What kind:** good example / missing topic / mistake / unclear part
 

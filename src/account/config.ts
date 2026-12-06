@@ -6,7 +6,7 @@
 //   NEXT_PUBLIC_SUPABASE_URL               https://<project-ref>.supabase.co
 //   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY   the project's publishable key: public by design;
 //                                          row-level security decides what each user may touch
-//   NEXT_PUBLIC_STUDIA_URL                 the Studia site (https://studia-hub.netlify.app)
+//   NEXT_PUBLIC_STUDIA_URL                 the Studia site (https://himanshu-mamgain.github.io/studia)
 //   NEXT_PUBLIC_REQUIRE_SIGN_IN            "true": a signed-out visitor is sent to Studia's
 //                                          login first, then back to the page they asked for
 //   NEXT_PUBLIC_AUTH_COOKIE_DOMAIN         .studia.dev once the apps live there; empty until then

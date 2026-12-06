@@ -1,7 +1,11 @@
 // Writes out/sw.js after `next build`: precaches every page, script, font and Postgres's
-// WebAssembly, so Schemata works offline after the first visit. Netlify serves pages
+// WebAssembly, so Schemata works offline after the first visit. GitHub Pages serves pages
 // without ".html" (questions/x.html at /questions/x), so the precache uses those URLs.
 import { generateSW } from "workbox-build";
+
+// GitHub Pages serves the site from a sub-folder (BASE_PATH=/schemata/): every URL starts with it.
+const base = (process.env.BASE_PATH ?? "").replace(/\/$/, "");
+const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const { count, size, warnings } = await generateSW({
   globDirectory: "out",
@@ -24,18 +28,18 @@ const { count, size, warnings } = await generateSW({
   // Monaco and Postgres are large; they are precached so the editor works offline.
   maximumFileSizeToCacheInBytes: 30 * 1024 * 1024,
   // Next's hashed files never change; everything else is checked by revision.
-  dontCacheBustURLsMatching: /^\/_next\/static\//,
+  dontCacheBustURLsMatching: new RegExp(`^${escaped}/_next/static/`),
   // /playground?dataset=x is the same page as /playground; Next adds ?_rsc=… to page data.
   ignoreURLParametersMatching: [/.*/],
   cleanupOutdatedCaches: true,
   clientsClaim: true,
   skipWaiting: true,
-  modifyURLPrefix: { "": "/" },
+  modifyURLPrefix: { "": `${base}/` },
   manifestTransforms: [
     async (entries) => ({
       manifest: entries.map((e) => ({
         ...e,
-        url: e.url === "/index.html" ? "/" : e.url.replace(/\/index\.html$/, "/").replace(/\.html$/, ""),
+        url: e.url === `${base}/index.html` ? `${base}/` : e.url.replace(/\/index\.html$/, "/").replace(/\.html$/, ""),
       })),
       warnings: [],
     }),
