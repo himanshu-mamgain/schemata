@@ -253,5 +253,10 @@
     "id": "pagination",
     "title": "Pagination at Scale: Offset vs Cursor",
     "blurb": "Why page 6,000 is slow with OFFSET, and how keyset cursors make every page cost the same"
+  },
+  {
+    "id": "saga-outbox",
+    "title": "Saga Pattern and Transactional Outbox",
+    "blurb": "Keep an order consistent across services with local transactions, compensations and an outbox"
   }
 ]

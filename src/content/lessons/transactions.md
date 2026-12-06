@@ -282,6 +282,49 @@ SELECT pg_try_advisory_xact_lock(42) AS got;   -- true: run the job; false: anot
 - `pg_advisory_lock(n)` is a **session** lock: it lasts until `pg_advisory_unlock(n)` or until the connection closes. Behind a pooler like PgBouncer in transaction mode, prefer the `_xact` versions.
 - If the server crashes, its connection closes and the lock is freed. Unlike a Redis lock, there is no expiry time to guess.
 
+## Across services: sagas and the transactional outbox
+
+A transaction protects one database. When an order spans several services, each with its own database (stock in one, payments in another), no single transaction can cover them. Two patterns take over.
+
+A **saga** runs the order as a chain of local transactions, one per service, and gives each one a **compensation**: a new transaction that undoes it. If the payment is declined after the stock was reserved, the saga releases the stock:
+
+```sql
+-- The compensation for "reserve 2 monitors for order 1501": put them back.
+UPDATE products SET stock = stock + 2 WHERE id = 3 RETURNING id, stock;
+```
+
+The **transactional outbox** solves the **dual-write problem**: saving the order and publishing an event to a message broker are two writes to two systems, and a crash between them loses the event. Instead, the event is written as a row in an `outbox` table, in the same transaction as the order:
+
+```sql
+INSERT INTO orders (id, customer_id, order_date, status) VALUES (1501, 7, DATE '2026-01-02', 'pending');
+INSERT INTO outbox (id, topic, payload, created_at)
+VALUES ('evt-6', 'orders', '{"type":"OrderCreated","orderId":1501}', now());
+SELECT id, topic, payload->>'type' AS type FROM outbox WHERE id = 'evt-6';
+```
+
+A **relay** then claims unsent rows, publishes them and marks them sent. `FOR UPDATE SKIP LOCKED` lets several relays share the work without waiting on each other:
+
+```sql
+SELECT id, payload FROM outbox
+WHERE sent_at IS NULL
+ORDER BY created_at
+LIMIT 100
+FOR UPDATE SKIP LOCKED;
+```
+
+Brokers deliver **at least once**, so a consumer can get the same message twice. It keeps an **inbox**: the ids of messages it has handled, saved in the same transaction as the work. A repeat inserts nothing, and the consumer skips it:
+
+```sql
+WITH ins AS (
+  INSERT INTO processed_messages (message_id, processed_at) VALUES ('msg-201', now())
+  ON CONFLICT DO NOTHING
+  RETURNING message_id
+)
+SELECT count(*) AS inserted FROM ins;   -- 0: already handled
+```
+
+Practise it: [the order and its event](/questions/outbox-write), [claiming unsent events](/questions/outbox-claim), [skipping a repeat](/questions/inbox-dedupe), [a compensation](/questions/saga-compensation). The full story, with a simulator that makes each step fail: Structura's [Saga Pattern and Transactional Outbox](https://himanshu-mamgain.github.io/structura/topic/saga-outbox/?read).
+
 ## Deadlocks
 
 A **deadlock** is two transactions each waiting for a lock the other holds:

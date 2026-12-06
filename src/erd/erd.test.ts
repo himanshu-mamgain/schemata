@@ -20,7 +20,7 @@ describe("schema → DBML → diagram", () => {
     const dbml = await dbmlOf("shop");
     const { model, errors } = parseDbml(dbml);
     expect(errors).toEqual([]);
-    expect(model!.tables.map((t) => t.name).sort()).toEqual(["customers", "departments", "employees", "logins", "order_items", "orders", "products"]);
+    expect(model!.tables.map((t) => t.name).sort()).toEqual(["customers", "departments", "employees", "logins", "order_items", "orders", "outbox", "processed_messages", "products"]);
     const refs = model!.refs.map((r) => `${r.from.table}.${r.from.fields} > ${r.to.table}.${r.to.fields}`).sort();
     expect(refs).toEqual([
       "customers.referred_by > customers.id",
