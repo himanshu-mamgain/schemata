@@ -201,6 +201,28 @@ FROM generate_series(1, 50) AS u
 CROSS JOIN generate_series(0, 60) AS d
 WHERE (d * u + u * u) % 7 < 4 OR (u % 10 = 3 AND d BETWEEN 10 AND 24);
 
+-- The transactional outbox and inbox (the saga lessons and questions): events saved in the same
+-- transaction as the data, and the ids of messages a consumer has already handled.
+CREATE TABLE outbox (
+  id         TEXT PRIMARY KEY,
+  topic      TEXT NOT NULL,
+  payload    JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  sent_at    TIMESTAMPTZ
+);
+INSERT INTO outbox VALUES
+  ('evt-1', 'orders',   '{"type":"OrderCreated","orderId":1495}',   '2025-12-30 10:00:00+05:30', '2025-12-30 10:00:01+05:30'),
+  ('evt-2', 'payments', '{"type":"PaymentCharged","orderId":1495}', '2025-12-30 10:00:03+05:30', '2025-12-30 10:00:04+05:30'),
+  ('evt-3', 'orders',   '{"type":"OrderCreated","orderId":1497}',   '2025-12-31 09:15:00+05:30', '2025-12-31 09:15:01+05:30'),
+  ('evt-4', 'orders',   '{"type":"OrderCreated","orderId":1498}',   '2025-12-31 18:40:00+05:30', NULL),
+  ('evt-5', 'orders',   '{"type":"OrderCreated","orderId":1499}',   '2025-12-31 18:40:02+05:30', NULL);
+
+CREATE TABLE processed_messages (
+  message_id   TEXT PRIMARY KEY,
+  processed_at TIMESTAMPTZ NOT NULL
+);
+INSERT INTO processed_messages VALUES ('msg-201', '2025-12-30 10:00:02+05:30');
+
 CREATE INDEX orders_customer_idx ON orders (customer_id);
 CREATE INDEX orders_date_idx ON orders (order_date);
 ANALYZE;

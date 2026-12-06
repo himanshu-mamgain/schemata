@@ -387,6 +387,44 @@ export const QUESTIONS: Question[] = [
     related: [{ app: "structura", topic: "pagination" }],
   },
 
+  // ---------- Sagas and the outbox (shop: outbox has evt-1…evt-5, evt-4 and evt-5 unsent; processed_messages has msg-201) ----------
+  {
+    kind: "sql", id: "outbox-write", title: "Save an order and its event together", level: "medium", stage: "transactions", tags: ["outbox", "transactions", "JSONB"],
+    prompt: "Customer 7 places order **1501** (today's order, status `pending`). The order and its `OrderCreated` event must be saved together: insert the order into `orders`, and in the same transaction insert an `outbox` row with id `evt-6`, topic `orders`, payload `{\"type\":\"OrderCreated\",\"orderId\":1501}` and `created_at` now. Then return the event: three columns, `id`, `topic`, and `type` (the payload's `type`).",
+    hint: "Two INSERTs, then SELECT id, topic, payload->>'type' AS type FROM outbox WHERE id = 'evt-6'. Your answer already runs inside one transaction.",
+    solution: "INSERT INTO orders (id, customer_id, order_date, status) VALUES (1501, 7, CURRENT_DATE, 'pending');\nINSERT INTO outbox (id, topic, payload, created_at)\nVALUES ('evt-6', 'orders', '{\"type\":\"OrderCreated\",\"orderId\":1501}', now());\nSELECT id, topic, payload->>'type' AS type FROM outbox WHERE id = 'evt-6';",
+    ordered: false,
+    explanation: "This is the **transactional outbox**. Publishing to a message broker straight after `COMMIT` is a second write to a second system: a crash in between saves the order but loses the event, and the next service never hears about it. Writing the event as a row in the same transaction means both are saved or neither is. A relay publishes the row afterwards. In an app you'd wrap the two INSERTs in `BEGIN … COMMIT`. `payload->>'type'` reads a JSON field as text. [The lesson](/topics/transactions#across-services-sagas-and-the-transactional-outbox).",
+    related: [{ app: "structura", topic: "saga-outbox" }],
+  },
+  {
+    kind: "sql", id: "outbox-claim", title: "The relay claims unsent events", level: "medium", stage: "transactions", tags: ["outbox", "SKIP LOCKED", "row locks"],
+    prompt: "The outbox relay publishes events oldest first, 2 at a time. Claim the 2 oldest **unsent** rows of `outbox` (`sent_at` is empty) so that another relay running at the same moment skips them instead of waiting. Return one column, `id`, oldest first.",
+    hint: "WHERE sent_at IS NULL, ORDER BY created_at, LIMIT 2, and the row-lock clause that skips rows someone else has locked.",
+    solution: "SELECT id\nFROM outbox\nWHERE sent_at IS NULL\nORDER BY created_at\nLIMIT 2\nFOR UPDATE SKIP LOCKED;",
+    ordered: true,
+    explanation: "`FOR UPDATE` locks the claimed rows until the relay commits, and `SKIP LOCKED` makes a second relay take the *next* unsent rows rather than queue behind the first. So you can run several relays, and each event is sent by one of them. After publishing, the relay runs `UPDATE outbox SET sent_at = now() WHERE id IN (…)` in the same transaction. If it crashes before that, the rows stay unsent and are published again later: **at-least-once delivery**, which is why consumers need [an inbox](/questions/inbox-dedupe).",
+    related: [{ app: "structura", topic: "saga-outbox" }],
+  },
+  {
+    kind: "sql", id: "inbox-dedupe", title: "Skip a message you've already handled", level: "medium", stage: "transactions", tags: ["idempotency", "ON CONFLICT", "CTE"],
+    prompt: "The broker delivers message **msg-201** again. Record it in `processed_messages` (with `processed_at` now) so that a repeat inserts nothing and raises no error. Return one column, `inserted`: how many rows your insert added.",
+    hint: "INSERT … ON CONFLICT DO NOTHING RETURNING message_id, inside a WITH, then count the rows it returned.",
+    solution: "WITH ins AS (\n  INSERT INTO processed_messages (message_id, processed_at)\n  VALUES ('msg-201', now())\n  ON CONFLICT DO NOTHING\n  RETURNING message_id\n)\nSELECT count(*) AS inserted FROM ins;",
+    ordered: false,
+    explanation: "`msg-201` is already there, so the insert adds **0** rows: the consumer knows it has handled this message and skips the work. That's an **idempotent consumer**, built with an inbox table. Do the insert in the same transaction as the work (the charge, the stock update), so a crash can't leave one without the other. For a new id such as `msg-202`, the same query returns 1.",
+    related: [{ app: "structura", topic: "saga-outbox" }],
+  },
+  {
+    kind: "sql", id: "saga-compensation", title: "A compensation: put the stock back", level: "easy", stage: "transactions", tags: ["saga", "UPDATE", "RETURNING"],
+    prompt: "Order 1501's saga reserved **2** units of product **3** (the 27\" monitor), then the payment was declined. Run the compensation: add the 2 units back to the product's `stock`, and return two columns from the updated row, `id` and `stock`.",
+    hint: "UPDATE products SET stock = stock + 2 … RETURNING id, stock.",
+    solution: "UPDATE products\nSET stock = stock + 2\nWHERE id = 3\nRETURNING id, stock;",
+    ordered: false,
+    explanation: "Stock goes from 45 to 47. In a saga each service's step commits on its own, so a later failure can't roll it back: it's undone by a **compensation**, a new transaction. Write it as `stock + 2` (relative), not `stock = 47`, so it stays right even if other orders changed the stock meanwhile. Make it idempotent too: in a real system, delete the reservation row in the same transaction so a retried compensation adds nothing the second time.",
+    related: [{ app: "structura", topic: "saga-outbox" }],
+  },
+
   // ---------- Theory ----------
   {
     kind: "theory", id: "acid", title: "What does ACID mean?", level: "easy", stage: "transactions", tags: ["ACID"],
@@ -438,6 +476,12 @@ export const QUESTIONS: Question[] = [
     prompt: "Offset pagination gets slower after page 4,000 or so. Why, and how do you fix it?",
     answer: "**Why:** `LIMIT 20 OFFSET 79980` (page 4,000) tells Postgres to skip 79,980 rows. An index knows the order of rows, not their position, so Postgres walks and reads every skipped row, then throws it away. The work grows with the page number. On 1 million orders: page 1 took 0.56 ms, page 4k 13.7 ms, page 6k 19.6 ms, page 50k 173 ms.\n\n**Fix: keyset (cursor) pagination.** Send the last row's sort key back, and ask for rows after it:\n\n```sql\nSELECT id, created_at, total FROM orders\nWHERE (created_at, id) < ($1, $2)\nORDER BY created_at DESC, id DESC\nLIMIT 20;\n```\n\nWith an index on `(created_at DESC, id DESC)`, Postgres jumps straight to the key and reads 20 entries: 0.44 ms at any depth.\n\n**Details interviewers ask about:**\n\n- **The tie-breaker:** `id` makes the key unique, so rows with the same time are never skipped or repeated.\n- **Drift:** new rows push offset pages down, so the next page repeats rows; cursors don't move.\n- **The cursor:** return it as an opaque base64 string, `next_cursor`, and `null` on the last page.\n- **The trade-off:** no jumping to page 4,000. Offer search, filters or \"jump to a date\" instead, or cap the depth.\n- **The total:** not `COUNT(*)` per request; use an estimate or \"more than 10k\".\n\nPractise it: [keyset next page](/questions/keyset-next-page). [The lesson](/topics/indexing#pagination-offset-vs-keyset).",
     related: [{ app: "structura", topic: "pagination" }],
+  },
+  {
+    kind: "theory", id: "saga-vs-2pc", title: "Saga or two-phase commit?", level: "hard", stage: "transactions", tags: ["saga", "2PC", "distributed transactions"],
+    prompt: "An order must reserve stock, charge a card and book a courier, in three services with their own databases. Why not use two-phase commit (2PC)? How does a saga keep it consistent instead?",
+    answer: "**Two-phase commit** asks every database to *prepare* (lock the rows, promise to commit), then tells them all to *commit*. It's all-or-nothing, but:\n\n- every database holds its locks until the slowest one answers;\n- if the coordinator dies between the phases, rows stay locked;\n- the card network, the courier's API and message brokers such as Kafka can't take part.\n\nA **saga** runs one local transaction per service and pairs each with a **compensation**:\n\n| Step | Compensation |\n| --- | --- |\n| reserve 2 units | put 2 units back |\n| charge ₹2,998 | refund ₹2,998 |\n| book courier | none (last step) |\n\nIf the charge is declined, the saga releases the stock and cancels the order. Put the hardest-to-undo step last. The cost is **eventual consistency**: for a moment, stock is held for an order that will fail.\n\nTwo more pieces make it reliable: a **transactional outbox**, so a crash can't lose the event that starts the next step, and an **inbox** of processed message ids, because brokers deliver at least once.\n\nPractise: [the outbox](/questions/outbox-write), [the inbox](/questions/inbox-dedupe). [The lesson](/topics/transactions#across-services-sagas-and-the-transactional-outbox).",
+    related: [{ app: "structura", topic: "saga-outbox" }],
   },
   {
     kind: "theory", id: "mvcc", title: "What is MVCC?", level: "hard", stage: "internals", tags: ["MVCC", "VACUUM"],
