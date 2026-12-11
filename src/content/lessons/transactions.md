@@ -371,7 +371,7 @@ RETURNING idempotency_key;
 SELECT COUNT(*) AS payments FROM payments;
 ```
 
-The first insert returns the key; the retry returns nothing (the key exists), and there's still 1 payment. The server then looks up the stored result and returns it. Structura's [idempotent payments](https://structura-web.netlify.app/topic/payment-idempotency/) topic follows a whole payment through this.
+The first insert returns the key; the retry returns nothing (the key exists), and there's still 1 payment. The server then looks up the stored result and returns it. Structura's [idempotent payments](https://himanshu-mamgain.github.io/structura/topic/payment-idempotency/?read) topic follows a whole payment through this.
 
 ## Mistakes to avoid
 

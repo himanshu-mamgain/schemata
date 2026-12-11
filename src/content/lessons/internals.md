@@ -266,7 +266,7 @@ Its weakness: if the coordinator dies between the two phases, participants that 
 - Followers expect regular heartbeats. If the leader goes quiet, a follower waits a random timeout, asks for votes, and becomes leader with a majority.
 - A majority is needed for everything, so a cut-off minority can't elect its own leader: no "two leaders" (split brain).
 
-etcd, Consul, CockroachDB and many managed databases use Raft. Structura's [leader election](https://structura-web.netlify.app/topic/leader-election/) topic animates it.
+etcd, Consul, CockroachDB and many managed databases use Raft. Structura's [leader election](https://himanshu-mamgain.github.io/structura/topic/leader-election/) topic animates it.
 
 ## Build your own
 

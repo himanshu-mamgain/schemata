@@ -72,6 +72,20 @@ describe("design questions", () => {
     const { model } = parseDbml(loose.replace("post_id int [ref: > posts.id]", "id int [pk]\n  post_id int [ref: > posts.id]"));
     expect(q.checks.find((c) => c.label.startsWith("Posts and tags"))!.test(model!)).toBe(false);
   });
+
+  it("catches a hotel that can double-book a room for a night", () => {
+    const q = DESIGN_QUESTIONS.find((d) => d.id === "design-hotel-booking")!;
+    const loose = q.solution.replace("    (room_id, night) [pk]", "    room_id").replace("Table room_nights {", "Table room_nights {\n  id bigint [pk]");
+    const { model, errors } = parseDbml(loose);
+    expect(errors).toEqual([]);
+    expect(q.checks.find((c) => c.label.startsWith("A room can be held"))!.test(model!)).toBe(false);
+  });
+
+  it("wants the order status as an enum that a column uses", () => {
+    const q = DESIGN_QUESTIONS.find((d) => d.id === "design-food-delivery")!;
+    const { model } = parseDbml(q.solution.replace("status order_status", "status varchar"));
+    expect(q.checks.find((c) => c.label === "Order status is an enum")!.test(model!)).toBe(false);
+  });
 });
 
 describe("pasted DBML", () => {

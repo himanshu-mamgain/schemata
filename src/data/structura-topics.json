@@ -258,5 +258,15 @@
     "id": "saga-outbox",
     "title": "Saga Pattern and Transactional Outbox",
     "blurb": "Keep an order consistent across services with local transactions, compensations and an outbox"
+  },
+  {
+    "id": "dbml",
+    "title": "DBML: Database Markup Language",
+    "blurb": "Write a database schema as short, readable text, draw it as a diagram and turn it into SQL"
+  },
+  {
+    "id": "food-delivery",
+    "title": "Food Delivery (Order, Dispatch and Live Tracking)",
+    "blurb": "A three-sided marketplace: the order state machine, finding a courier near a kitchen, timing pickup to the food, and live tracking"
   }
 ]

@@ -88,7 +88,7 @@ The simple way to pick a shard is `id % N`. Watch what happens when N changes:
 
 Going from 3 to 4 shards moves 75% of the shop's customers. On a real system that's most of your data crossing the network.
 
-**Consistent hashing** places both shards and keys on a ring of hash values (picture a clock face). A key belongs to the first shard clockwise from it. A new shard takes over only the keys between it and the shard before it: about 1/N of the data, a quarter when going to 4 shards. Real systems put each shard at many points on the ring (**virtual nodes**) so the pieces stay even. Cassandra, DynamoDB and many caches use it; Structura's [consistent hashing](https://structura-web.netlify.app/topic/consistent-hashing/) topic animates it.
+**Consistent hashing** places both shards and keys on a ring of hash values (picture a clock face). A key belongs to the first shard clockwise from it. A new shard takes over only the keys between it and the shard before it: about 1/N of the data, a quarter when going to 4 shards. Real systems put each shard at many points on the ring (**virtual nodes**) so the pieces stay even. Cassandra, DynamoDB and many caches use it; Structura's [consistent hashing](https://himanshu-mamgain.github.io/structura/topic/consistent-hashing/) topic animates it.
 
 ## CAP and PACELC
 
