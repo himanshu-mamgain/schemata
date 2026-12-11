@@ -377,7 +377,7 @@ SELECT count(*) FROM (
 
 It returns 1001, meaning "more than 1k", and never reads further. Or use the planner's estimate, `SELECT reltuples FROM pg_class WHERE relname = 'orders'`, which costs almost nothing.
 
-Practise it: [OFFSET page 3](/questions/offset-page), [the next page with keyset](/questions/keyset-next-page), [the orders ties would skip](/questions/keyset-ties), [the previous page](/questions/keyset-previous-page). The full story, with a simulator: Structura's [Pagination at Scale](https://structura-web.netlify.app/topic/pagination/?read).
+Practise it: [OFFSET page 3](/questions/offset-page), [the next page with keyset](/questions/keyset-next-page), [the orders ties would skip](/questions/keyset-ties), [the previous page](/questions/keyset-previous-page). The full story, with a simulator: Structura's [Pagination at Scale](https://himanshu-mamgain.github.io/structura/topic/pagination/?read).
 
 ## Mistakes to avoid
 

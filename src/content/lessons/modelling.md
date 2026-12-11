@@ -69,6 +69,36 @@ ORDER BY p.name;
 
 *Designing Data-Intensive Applications* gets "bestseller, gift"; the keyboard gets "bestseller". Two joins take you from products, through the pairs, to the tags. Practise it with [Design: blog posts with tags](/questions/design-blog-tags).
 
+## Writing a schema down: DBML
+
+The design questions here are answered in **DBML** (Database Markup Language): a short text format for tables, keys and relationships. The diagram is drawn from it as you type, and tools turn it into SQL. The shop's customers and orders, in DBML:
+
+```dbml
+Table customers {
+  id int [pk]
+  email varchar [not null, unique]
+}
+
+Table orders {
+  id int [pk]
+  customer_id int [not null, ref: > customers.id]
+  ordered_at timestamptz [not null]
+}
+```
+
+| DBML | Means | SQL it becomes |
+| --- | --- | --- |
+| `[pk]` | primary key | `PRIMARY KEY` |
+| `[not null]`, `[unique]` | a value is required; no repeats | `NOT NULL`, `UNIQUE` |
+| `[ref: > customers.id]` | many of these rows point at one customer | `FOREIGN KEY (customer_id) REFERENCES customers (id)` |
+| `<`, `-`, `<>` | one-to-many, one-to-one, many-to-many | a foreign key on the right side, or a junction table |
+| `indexes { (order_id, product_id) [pk] }` | a composite primary key | `PRIMARY KEY (order_id, product_id)` |
+| `enum status { placed paid }` | a fixed list of values | `CREATE TYPE status AS ENUM (…)` in Postgres |
+
+The column that carries `ref: >` is the foreign key, so it always goes on the "many" side. DBML describes the tables you want, not how to change a live database: that is a migration's job. Structura's [DBML topic](https://himanshu-mamgain.github.io/structura/topic/dbml/?read) shows the SQL it generates for Postgres, MySQL and SQL Server, and where that SQL goes wrong.
+
+Practise it: [a food-delivery app](/questions/design-food-delivery), [hotel rooms that can't be double-booked](/questions/design-hotel-booking) and [team chat with channels and threads](/questions/design-team-chat).
+
 ## Normalization: 1NF, 2NF, 3NF
 
 **Normalization** is a set of rules that store each fact in exactly one place, so no update can leave two copies disagreeing. The first three **normal forms** (NF) are the ones that matter in practice.

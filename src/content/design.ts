@@ -3,7 +3,7 @@
  * The checks are in erd/checks.ts; `npm test` makes sure each model answer passes
  * all of them and each starter doesn't.
  */
-import { check, type DesignCheck } from "../erd/checks";
+import { check, tables, type DesignCheck } from "../erd/checks";
 import type { EcoRef } from "../ecosystem";
 
 export interface DesignQuestion {
@@ -29,6 +29,30 @@ const LOANS = ["loans", "borrowings", "checkouts"];
 const COPIES = ["copies", "book_copies", "items"];
 const MEMBERS = ["members", "patrons", "users", "borrowers"];
 const SHOWS = ["shows", "showings", "screenings", "showtimes"];
+
+
+/** At least one enum is declared, and some column uses it. */
+const usesEnum = (label: string): DesignCheck => ({
+  label,
+  hint: "Declare an enum (enum order_status { placed  paid … }) and use it as a column's type.",
+  test: (m) => m.enums.length > 0 && m.tables.some((t) => t.fields.some((f) => m.enums.some((e) => e.name === f.type))),
+});
+
+/** Some table points at `names` and is unique on that pointer plus a date column: one row per thing per day. */
+const uniquePerDay = (names: string[], label: string, hint: string): DesignCheck => ({
+  label,
+  hint,
+  test: (m) => {
+    const targets = new Set(tables(m, names).map((t) => t.id));
+    return m.tables.some((t) => {
+      const fk = m.refs.find((r) => r.from.table === t.id && targets.has(r.to.table));
+      if (!fk) return false;
+      const days = t.fields.filter((f) => /night|date|day/i.test(f.name)).map((f) => f.name);
+      const keys = [t.fields.filter((f) => f.pk).map((f) => f.name), ...t.keys.filter((k) => k.pk || k.unique).map((k) => k.columns)];
+      return keys.some((k) => fk.from.fields.every((c) => k.includes(c)) && days.some((d) => k.includes(d)) && k.length === fk.from.fields.length + 1);
+    });
+  },
+});
 
 export const DESIGN_QUESTIONS: DesignQuestion[] = [
   {
@@ -310,5 +334,267 @@ Table booked_seats {
     explanation:
       "Double-booking is prevented by a constraint, not by application code. booked_seats has a primary key on (show_id, seat_id), so when two people race for the same seat the second INSERT fails with a unique violation, even under concurrency. show_id is copied onto booked_seats (it's also on bookings) precisely so the constraint can include it. A trigger or composite foreign key should also make sure the seat is on the show's screen.",
     related: [{ app: "structura", topic: "locking" }],
+  },
+  {
+    kind: "design",
+    id: "design-food-delivery",
+    title: "Design: a food-delivery app",
+    level: "medium",
+    stage: "modelling",
+    tags: ["DBML", "enum", "order lines"],
+    related: [{ app: "structura", topic: "dbml" }, { app: "structura", topic: "food-delivery" }],
+    prompt:
+      "Design the tables for a food-delivery app. Restaurants have menu items. A customer orders from one restaurant at a time, picking several items in different quantities. A delivery partner is assigned after the order is placed. An order moves through a fixed set of statuses, and menu prices change over time.",
+    requirements: [
+      "Restaurants and their menu items",
+      "Customers and their orders, each from one restaurant",
+      "Order lines: which items, how many, at what price paid",
+      "A delivery partner, assigned later (so it can be empty at first)",
+      "Order status from a fixed list, as a DBML enum",
+    ],
+    starter: "// Use DBML: Table, [pk], [ref: > table.id], enum. The diagram updates as you type.\nTable restaurants {\n  id int [pk]\n  name varchar [not null]\n}\n",
+    checks: [
+      check.ref(["menu_items", "dishes", "items"], ["restaurants"], "Menu items belong to a restaurant"),
+      check.ref(["orders"], ["customers", "users"], "An order points at its customer"),
+      check.ref(["orders"], ["restaurants"], "An order points at its restaurant"),
+      check.ref(LINES, ["orders"], "Order lines point at their order"),
+      check.ref(LINES, ["menu_items", "dishes", "items"], "Order lines point at the menu item"),
+      check.ref(["orders"], ["delivery_partners", "riders", "drivers", "couriers"], "An order points at its delivery partner"),
+      check.column(LINES, /price|paise|amount/, "Order lines keep the price paid", "Copy the item's price onto the order line (price_paise), so a later price change doesn't rewrite old orders."),
+      usesEnum("Order status is an enum"),
+      check.everyTableHasPk(),
+    ],
+    solution: `enum order_status {
+  placed
+  accepted
+  preparing
+  picked_up
+  delivered
+  cancelled
+}
+
+Table restaurants {
+  id int [pk]
+  name varchar [not null]
+  city varchar [not null]
+}
+
+Table menu_items {
+  id int [pk]
+  restaurant_id int [not null, ref: > restaurants.id]
+  name varchar [not null]
+  price_paise int [not null, note: 'the current price']
+  available boolean [not null, default: true]
+}
+
+Table customers {
+  id int [pk]
+  phone varchar(15) [not null, unique]
+  name varchar
+}
+
+Table delivery_partners {
+  id int [pk]
+  name varchar [not null]
+  phone varchar(15) [not null, unique]
+}
+
+Table orders {
+  id bigint [pk]
+  customer_id int [not null, ref: > customers.id]
+  restaurant_id int [not null, ref: > restaurants.id]
+  delivery_partner_id int [ref: > delivery_partners.id, note: 'empty until assigned']
+  status order_status [not null, default: 'placed']
+  total_paise int [not null]
+  placed_at timestamptz [not null, default: \`now()\`]
+
+  indexes {
+    (customer_id, placed_at)
+    (restaurant_id, status)
+  }
+}
+
+Table order_items {
+  order_id bigint [not null]
+  menu_item_id int [not null, ref: > menu_items.id]
+  quantity int [not null, check: \`quantity > 0\`]
+  price_paise int [not null, note: 'the price paid, copied when ordered']
+
+  indexes {
+    (order_id, menu_item_id) [pk]
+  }
+}
+
+Ref: order_items.order_id > orders.id [delete: cascade]
+`,
+    explanation:
+      "Every \"belongs to\" is a foreign key on the many side: menu_items.restaurant_id, orders.customer_id, orders.restaurant_id. delivery_partner_id has no [not null], because the order exists before a partner is assigned. order_items is the many-to-many between orders and menu items, with its own facts (quantity, price_paise) and a composite primary key so one item appears once per order. price_paise is copied onto the line, so changing a menu price never changes an old bill. The status is a DBML enum, which becomes CREATE TYPE … AS ENUM in PostgreSQL. The delete: cascade setting is on a Ref: line, because inline refs can't carry settings.",
+  },
+  {
+    kind: "design",
+    id: "design-hotel-booking",
+    title: "Design: hotel rooms that can't be double-booked",
+    level: "hard",
+    stage: "modelling",
+    tags: ["DBML", "constraints", "concurrency"],
+    related: [{ app: "structura", topic: "dbml" }, { app: "structura", topic: "locking" }],
+    prompt:
+      "Design a hotel booking system. A hotel has rooms of different types (a deluxe room costs more than a standard one). A guest books one or more rooms for a range of nights. The same room must never be booked by two bookings for the same night, and the database itself must refuse it.",
+    requirements: [
+      "Hotels, room types and rooms",
+      "Guests and their bookings, with check-in and check-out dates",
+      "Which rooms each booking holds, night by night",
+      "The database refuses a second booking of a room for a night it is already taken",
+    ],
+    starter: "Table hotels {\n  id int [pk]\n  name varchar [not null]\n}\n\nTable rooms {\n  id int [pk]\n  number varchar\n}\n",
+    checks: [
+      check.ref(["rooms"], ["hotels"], "Rooms belong to a hotel"),
+      check.ref(["rooms"], ["room_types", "categories"], "Each room has a room type"),
+      check.ref(["bookings", "reservations"], ["guests", "customers", "users"], "A booking points at its guest"),
+      uniquePerDay(
+        ["rooms"],
+        "A room can be held only once per night (unique room + night)",
+        "Keep one row per room per night (room_id, night) and make that pair the primary key or unique: the second insert for the same night fails.",
+      ),
+      check.everyTableHasPk(),
+    ],
+    solution: `Table hotels {
+  id int [pk]
+  name varchar [not null]
+  city varchar [not null]
+}
+
+Table room_types {
+  id int [pk]
+  hotel_id int [not null, ref: > hotels.id]
+  name varchar [not null, note: 'standard, deluxe, suite']
+  price_paise int [not null, note: 'per night']
+}
+
+Table rooms {
+  id int [pk]
+  hotel_id int [not null, ref: > hotels.id]
+  room_type_id int [not null, ref: > room_types.id]
+  number varchar(10) [not null]
+
+  indexes {
+    (hotel_id, number) [unique]
+  }
+}
+
+Table guests {
+  id int [pk]
+  email varchar [not null, unique]
+  name varchar [not null]
+}
+
+Table bookings {
+  id bigint [pk]
+  guest_id int [not null, ref: > guests.id]
+  check_in date [not null]
+  check_out date [not null, note: 'the morning they leave; not a night stayed']
+  created_at timestamptz [not null, default: \`now()\`]
+}
+
+Table room_nights {
+  room_id int [not null, ref: > rooms.id]
+  night date [not null]
+  booking_id bigint [not null, ref: > bookings.id]
+
+  indexes {
+    (room_id, night) [pk]
+    booking_id
+  }
+}
+`,
+    explanation:
+      "Overlapping date ranges are hard to stop with a plain unique key, so the booking is also stored night by night: a 3-night stay in room 204 is 3 rows in room_nights. The primary key (room_id, night) makes the database refuse a second booking of room 204 for the same night, even when two requests arrive at the same moment: one insert wins and the other gets a unique violation, so the app rolls that booking back. check_out is the leaving day, so a 12 to 15 March stay holds the nights of the 12th, 13th and 14th, and the next guest can check in on the 15th. (In PostgreSQL alone, an exclusion constraint on a date range does the same without the extra rows.) Price lives on room_types, because every deluxe room in a hotel costs the same.",
+  },
+  {
+    kind: "design",
+    id: "design-team-chat",
+    title: "Design: team chat with channels and threads",
+    level: "medium",
+    stage: "modelling",
+    tags: ["DBML", "many-to-many", "self-referencing"],
+    related: [{ app: "structura", topic: "dbml" }, { app: "structura", topic: "chat-system" }],
+    prompt:
+      "Design the tables for a team chat app like Slack. People join workspaces. A workspace has channels, and only members of a channel can post in it. A message can start a thread, and replies point at the message they answer.",
+    requirements: [
+      "Users and workspaces; a user can be in many workspaces",
+      "Channels inside a workspace",
+      "Channel members; nobody is a member of the same channel twice",
+      "Messages in a channel, written by a user",
+      "Thread replies that point at the message they answer",
+    ],
+    starter: "Table users {\n  id int [pk]\n  email varchar [unique]\n}\n\nTable workspaces {\n  id int [pk]\n  name varchar\n}\n",
+    checks: [
+      check.manyToMany(["users"], ["workspaces", "teams"], "Users and workspaces are many-to-many, unique per pair"),
+      check.ref(["channels"], ["workspaces", "teams"], "Channels belong to a workspace"),
+      check.manyToMany(["users"], ["channels"], "Channel members link users and channels, unique per pair"),
+      check.ref(["messages", "posts"], ["channels"], "A message is in a channel"),
+      check.ref(["messages", "posts"], ["users"], "A message has an author"),
+      check.ref(["messages", "posts"], ["messages", "posts"], "A reply points at the message it answers (a self-reference)"),
+      check.everyTableHasPk(),
+    ],
+    solution: `Table users {
+  id int [pk]
+  email varchar [not null, unique]
+  name varchar [not null]
+}
+
+Table workspaces {
+  id int [pk]
+  name varchar [not null]
+}
+
+Table workspace_members {
+  workspace_id int [ref: > workspaces.id]
+  user_id int [ref: > users.id]
+  role varchar(10) [not null, default: 'member']
+  joined_at timestamptz [not null]
+
+  indexes {
+    (workspace_id, user_id) [pk]
+  }
+}
+
+Table channels {
+  id int [pk]
+  workspace_id int [not null, ref: > workspaces.id]
+  name varchar(80) [not null]
+
+  indexes {
+    (workspace_id, name) [unique]
+  }
+}
+
+Table channel_members {
+  channel_id int [ref: > channels.id]
+  user_id int [ref: > users.id]
+  last_read_message_id bigint
+
+  indexes {
+    (channel_id, user_id) [pk]
+    user_id
+  }
+}
+
+Table messages {
+  id bigint [pk]
+  channel_id int [not null, ref: > channels.id]
+  user_id int [not null, ref: > users.id]
+  parent_id bigint [ref: > messages.id, note: 'empty for a top-level message']
+  body text [not null]
+  created_at timestamptz [not null]
+
+  indexes {
+    (channel_id, created_at)
+    parent_id
+  }
+}
+`,
+    explanation:
+      "Two many-to-many relationships, each with its own junction table: workspace_members (with a role) and channel_members (with how far the user has read, for the unread count). Each has a composite primary key so nobody joins twice. Channel names are unique only inside a workspace, hence (workspace_id, name) [unique]. A thread is a self-reference: messages.parent_id points at another message and is empty for top-level ones. The index on (channel_id, created_at) loads a channel's latest messages, and the one on parent_id loads a thread's replies. \"Only members can post\" is checked by the app (or a policy), because a foreign key can't say \"this user is in that channel\".",
   },
 ];
