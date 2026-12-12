@@ -1,19 +1,23 @@
 # Schemata
 
-Learn databases by running them. A real PostgreSQL runs in your browser tab ([PGlite](https://github.com/electric-sql/pglite)), so there is no backend: Netlify only serves static files.
+Learn databases by running them. A real PostgreSQL runs in your browser tab ([PGlite](https://github.com/electric-sql/pglite)), so there is no backend: GitHub Pages only serves static files.
 
-Part of the same family as [DSA Atlas](https://himanshu-mamgain.github.io/dsa-atlas) and [Structura](https://himanshu-mamgain.github.io/structura). See [docs/ecosystem.md](docs/ecosystem.md).
+**Live app: [himanshu-mamgain.github.io/schemata](https://himanshu-mamgain.github.io/schemata/)**. Installable, and works offline.
+
+Part of **Studia**, with [Structura](https://himanshu-mamgain.github.io/structura/) (system design) and [DSA Atlas](https://himanshu-mamgain.github.io/dsa-atlas/) (data structures and algorithms). One GitHub sign-in on the [Studia site](https://himanshu-mamgain.github.io/studia/) opens all three. See [docs/ecosystem.md](docs/ecosystem.md).
 
 ## What's inside
 
 - **SQL editor**: Monaco with completions for the open dataset's tables and columns, `EXPLAIN ANALYZE`, saved queries, and results tables. Ctrl+Enter runs the query, or only the selected part.
 - **Datasets**: a built-in `shop` schema (customers, orders, products, employees, logins), plus [Chinook](https://github.com/lerocha/chinook-database) and [Northwind](https://github.com/pthom/northwind_psql), downloaded from GitHub the first time you open them and then kept in the browser (IndexedDB).
-- **Interview questions**: SQL questions, easy to hard, checked against the expected result inside a rolled-back transaction, plus theory questions (ACID, isolation, MVCC, sharding, CAP, LSM vs B-tree…).
+- **Lessons**: 13 Learn pages, one per roadmap stage, from SELECT to database internals: transactions and every Postgres lock level, indexes and keyset pagination, sagas and the outbox, sharding, NoSQL. Every SQL example has a **Run** button (on the shop data, rolled back), and step-throughs show a JOIN, a GROUP BY or a window function working row by row.
+- **Interview questions**: 46 SQL questions, easy to hard, checked against the expected result inside a rolled-back transaction, and 27 theory questions (ACID, isolation, MVCC, locks, sharding, CAP, LSM vs B-tree…).
 - **Schema diagrams**: write [DBML](https://dbml.dbdiagram.io/docs) and see the ER diagram as you type (parsed with `@dbml/parse`, drawn with React Flow). Any dataset in the SQL editor can be drawn too, and a schema can be shared as a link (`/erd#dbml=…`).
-- **Design problems**: schema-design questions (blog tags, order history, library loans, followers, cinema seats). You write DBML, and automatic checks look at your tables, keys and relationships; then compare with a model answer.
+- **Design problems**: 8 schema-design questions (blog tags, order history, library loans, followers, cinema seats, a food-delivery app, hotel rooms that can't be double-booked, team chat with threads). You write DBML, and automatic checks look at your tables, keys and relationships; then compare with a model answer.
 - **Themes**: Paper (the default, Structura's Warm Paper look), Blueprint and Chalkboard.
 - **Installable and offline**: a PWA with an Install button (as in Structura). After the first visit every page, Postgres and the editor work offline.
-- **Roadmap**: 11 stages in 4 phases, from SELECT to database internals, each with a query to try.
+- **Roadmap**: 13 stages in 4 phases (Foundations, Intermediate, Advanced, Expert), from SELECT to database internals, each with a query to try.
+- **Linked with Structura**: when Structura teaches a database topic (locks, pagination, sagas, DBML), Schemata gets the matching exercises, and each links to the other.
 - **Database guide**: PostgreSQL, MySQL, SQLite, MongoDB, Redis, Cassandra, DynamoDB, Neo4j, Elasticsearch, ClickHouse/DuckDB and vector databases. Each has when to use it and when not to, who uses it, a roadmap, interview questions and open-source repos.
 
 Progress, drafts and saved queries are kept on your device (localStorage), and with a Studia account they follow you to every device. Loaded datasets stay in IndexedDB.
@@ -29,9 +33,9 @@ npm run build      # typecheck + static export into out/ + service worker
 
 ## Deploy (GitHub Pages)
 
-Published to **https://himanshu-mamgain.github.io/schemata/** by `.github/workflows/pages.yml` on every push to `main` (built with `BASE_PATH=/schemata/`: Next's `basePath`, and `src/base.ts` for the paths Next doesn't touch). `.github/workflows/ci.yml` (**Check**) runs the tests and the same build on every pull request. Netlify went down for good in December 2026.
+Published to **https://himanshu-mamgain.github.io/schemata/** by `.github/workflows/pages.yml` on every push to `main` (built with `BASE_PATH=/schemata/`: Next's `basePath`, and `src/base.ts` for the paths Next doesn't touch). `.github/workflows/ci.yml` (**Check**) runs the tests and the same build on every pull request: every change lands through a pull request that passes it. Netlify, the old host, went down for good in December 2026.
 
-Schemata is a Next.js app exported as static files (`output: "export"`): every topic and question is its own prerendered page, and Postgres runs in the browser, so there is no server. `netlify.toml` has everything: build `npm run build`, publish `out`. Name the site `schemata-web` so the URL matches the ecosystem list (`https://himanshu-mamgain.github.io/schemata`).
+Schemata is a Next.js app exported as static files (`output: "export"`): every topic and question is its own prerendered page, and Postgres runs in the browser, so there is no server.
 
 After `next build`, `scripts/flatten-segments.mjs` copies Next's prefetch files to the names its client requests, and `scripts/service-worker.mjs` writes `out/sw.js` (Workbox) to precache the site. PGlite's WebAssembly is copied to `public/pglite/` (`scripts/pglite-assets.mjs`) and loaded from there. App icons are generated from `public/favicon.svg` with `npm run icons`.
 
@@ -67,7 +71,7 @@ GitHub Actions variables (Settings → Secrets and variables → Actions → Var
 | Variable | Value |
 | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | the Supabase Project URL |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | the publishable key: public by design (row-level security decides what each user may read or write). Leave "Contains secret values" unticked, or Netlify's secrets scan stops the build |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | the publishable key: public by design (row-level security decides what each user may read or write) |
 | `NEXT_PUBLIC_STUDIA_URL` | `https://himanshu-mamgain.github.io/studia`: sign in and out there |
 | `NEXT_PUBLIC_REQUIRE_SIGN_IN` | `true` to send signed-out visitors to Studia's login first |
 
