@@ -268,5 +268,10 @@
     "id": "food-delivery",
     "title": "Food Delivery (Order, Dispatch and Live Tracking)",
     "blurb": "A three-sided marketplace: the order state machine, finding a courier near a kitchen, timing pickup to the food, and live tracking"
+  },
+  {
+    "id": "isolation-levels",
+    "title": "Transaction Isolation Levels",
+    "blurb": "Dirty reads, non-repeatable reads, phantoms, lost updates and write skew: what each isolation level stops, in PostgreSQL and MySQL"
   }
 ]
