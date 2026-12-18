@@ -425,6 +425,35 @@ export const QUESTIONS: Question[] = [
     related: [{ app: "structura", topic: "saga-outbox" }],
   },
 
+  // ---------- Isolation levels (each answer runs inside one transaction, rolled back afterwards) ----------
+  {
+    kind: "sql", id: "iso-set-level", title: "Run this transaction at Repeatable Read", level: "easy", stage: "transactions", tags: ["isolation", "SET TRANSACTION"],
+    prompt: "Postgres runs every transaction at Read Committed unless you ask. Your answer already runs inside a transaction: make it **Repeatable Read** (one snapshot for the whole transaction), then return one column, `transaction_isolation`: the level this transaction is using.",
+    hint: "SET TRANSACTION ISOLATION LEVEL … must be the first statement of the transaction. Then SHOW the setting.",
+    solution: "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;\nSHOW transaction_isolation;",
+    ordered: false,
+    explanation: "It returns **repeatable read**. `SET TRANSACTION` changes only the current transaction, and only before its first query; after a `SELECT` it's too late. Outside a running transaction you'd write `BEGIN ISOLATION LEVEL REPEATABLE READ;`. Now every query in the transaction reads from the snapshot taken at its first query, so a row can't change between two reads (no non-repeatable read). To change the default for a whole session: `SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL REPEATABLE READ`. [The lesson](/topics/transactions#isolation-levels-and-anomalies).",
+    related: [{ app: "structura", topic: "isolation-levels" }],
+  },
+  {
+    kind: "sql", id: "iso-lost-update", title: "Sell one keyboard without losing a sale", level: "medium", stage: "transactions", tags: ["isolation", "lost update", "UPDATE", "RETURNING"],
+    prompt: "Two checkouts sell the Mechanical Keyboard (product **1**) at the same moment. Code that reads `stock`, subtracts 1 in the app and writes the result back loses one of the sales at Read Committed. Sell one unit in a way that is safe at **any** isolation level: one statement that subtracts 1 only if there is stock left. Return two columns from the updated row, `id` and `stock`.",
+    hint: "Let the database do the subtraction: SET stock = stock - 1, with stock > 0 in the WHERE, and RETURNING.",
+    solution: "UPDATE products\nSET stock = stock - 1\nWHERE id = 1 AND stock > 0\nRETURNING id, stock;",
+    ordered: false,
+    explanation: "Stock goes from 120 to **119**. The read and the write are one statement on the latest committed row, so a second checkout running at the same time waits for this row lock, then subtracts from 119 and gets 118: no lost update, even at Read Committed. `stock > 0` also stops overselling: when the stock is 0 the update matches no row and returns nothing, which your code reports as \"sold out\". The other fixes are `SELECT … FOR UPDATE` before reading (the second buyer waits) and a `version` column checked in the `WHERE` (the second write updates 0 rows and retries).",
+    related: [{ app: "structura", topic: "isolation-levels" }, { app: "structura", topic: "locking" }],
+  },
+  {
+    kind: "sql", id: "iso-lock-what-you-read", title: "Lock the rows a rule depends on", level: "medium", stage: "transactions", tags: ["isolation", "write skew", "FOR UPDATE"],
+    prompt: "Rule: the shop must always keep at least one Electronics product with more than 100 in stock. Before lowering one of them, a transaction checks the rule. Two such transactions at once can each see the rule holding and together break it (**write skew**). Read the Electronics products with more than 100 in stock **and lock them**, so a second transaction doing the same check waits. Return one column, `id`, smallest first.",
+    hint: "A plain SELECT with WHERE category = 'Electronics' AND stock > 100, ORDER BY id, then the row-lock clause for rows you will change.",
+    solution: "SELECT id\nFROM products\nWHERE category = 'Electronics' AND stock > 100\nORDER BY id\nFOR UPDATE;",
+    ordered: true,
+    explanation: "It returns the products that make the rule true and locks them until this transaction ends. A second transaction running the same check waits here, then re-reads the rows after the first commits, so it sees the lowered stock and can refuse. That stops write skew without changing the isolation level. Without the lock, both checks pass at Read Committed **and** at Repeatable Read, because each transaction then writes a different row. The other fix is `SERIALIZABLE` with a retry when Postgres cancels one transaction (`SQLSTATE 40001`). Lock in a fixed order (here by `id`) so two transactions can't deadlock.",
+    related: [{ app: "structura", topic: "isolation-levels" }],
+  },
+
   // ---------- Theory ----------
   {
     kind: "theory", id: "acid", title: "What does ACID mean?", level: "easy", stage: "transactions", tags: ["ACID"],
@@ -458,6 +487,12 @@ export const QUESTIONS: Question[] = [
     prompt: "Name the isolation levels and the anomalies each one prevents.",
     answer: "The **isolation level** sets how much one transaction can see of others running at the same time. Stricter levels prevent more anomalies (wrong results caused by timing) but conflict more.\n\nThe anomalies:\n\n- **Dirty read**: you read a change another transaction hasn't committed yet (and may roll back).\n- **Non-repeatable read**: you read a row twice and get different values, because someone committed in between.\n- **Phantom**: you run the same `WHERE` twice and new rows appear.\n- **Write skew**: two transactions each check a rule, both pass, and together they break it (two doctors both go off call because each saw the other on call).\n\n| Level | Dirty read | Non-repeatable read | Phantom | Write skew |\n| --- | --- | --- | --- | --- |\n| Read Uncommitted | allowed by the SQL standard; Postgres runs it as Read Committed | possible | possible | possible |\n| Read Committed (Postgres default) | prevented | possible | possible | possible |\n| Repeatable Read | prevented | prevented | prevented in Postgres | possible |\n| Serializable | prevented | prevented | prevented | prevented |\n\nAt **Serializable**, Postgres lets transactions run and cancels one with a \"could not serialize\" error when they conflict, so your app must retry it.\n\n> 💡 The **lost update** (two people do `stock = stock - 1` from the same old value) is fixed at any level by updating in one statement, `UPDATE … SET stock = stock - 1`, or by locking the row first with `SELECT … FOR UPDATE`.\n\nThe full explanation, with examples you can run: [the lesson](/topics/transactions#isolation-levels-and-anomalies).",
     related: [{ app: "structura", topic: "locking" }],
+  },
+  {
+    kind: "theory", id: "repeatable-read-pg-vs-mysql", title: "Repeatable Read: Postgres vs MySQL", level: "hard", stage: "transactions", tags: ["isolation", "MVCC", "MySQL"],
+    prompt: "Both Postgres and MySQL have a level called Repeatable Read. Two transactions read stock 10, then each writes 10 − 1 = 9. What happens in each database? Which other anomaly do both still allow?",
+    answer: "Both read from **one snapshot** for the whole transaction, so neither has non-repeatable reads, and plain queries see no phantoms. They differ on writes:\n\n| | Postgres Repeatable Read | MySQL (InnoDB) Repeatable Read |\n| --- | --- | --- |\n| Default level? | No (Read Committed is) | **Yes** |\n| Second writer of a row changed after its snapshot | Fails: `could not serialize access due to concurrent update`; retry it | Goes through: `UPDATE` works on the latest row |\n| The stock example | 9, then the retry writes **8** | **9**: one sale is lost |\n| Phantoms on locking reads | Not possible | Stopped by next-key locks on the index range |\n| Write skew (two rows, one rule) | Possible | Possible |\n\nSo the same code can be safe on Postgres and lose updates on MySQL. Both still allow **write skew**: two doctors each see the other on call and both go off call, because they wrote different rows. Only Serializable (with retries on `SQLSTATE 40001`), a lock on every row the rule reads, or a database constraint prevents it.\n\n> 💡 Don't depend on the level for counters: write `SET stock = stock - 1`, which is safe at every level in both.",
+    related: [{ app: "structura", topic: "isolation-levels" }],
   },
   {
     kind: "theory", id: "row-lock-levels", title: "Postgres's four row-lock levels", level: "medium", stage: "transactions", tags: ["locks", "FOR UPDATE"],
