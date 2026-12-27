@@ -1,11 +1,11 @@
 /**
  * The app ecosystem: linked learning apps. Each keeps its own data on the device;
  * they connect through links. Same list as DSA Atlas (packages/shared/src/ecosystem.ts)
- * and Structura; when an app is added, update all three. See docs/ecosystem.md.
+ * and Structura; when an app is added, update all four (and testover). See docs/ecosystem.md.
  */
 import structuraTopics from "./data/structura-topics.json";
 
-export type EcoAppId = "structura" | "dsa-atlas" | "schemata";
+export type EcoAppId = "structura" | "dsa-atlas" | "schemata" | "testover";
 
 export interface EcoApp {
   id: EcoAppId;
@@ -22,6 +22,7 @@ export const ECOSYSTEM: EcoApp[] = [
   { id: "dsa-atlas", name: "DSA Atlas", url: "https://himanshu-mamgain.github.io/dsa-atlas", tagline: "DSA notes: brute force → optimal, complexity, revision", color: "#34d399" },
   { id: "structura", name: "Structura", url: "https://himanshu-mamgain.github.io/structura", tagline: "System design you can see working", color: "#a78bfa" },
   { id: "schemata", name: "Schemata", url: "https://himanshu-mamgain.github.io/schemata", tagline: "Databases: SQL editor, interview questions, roadmap", color: "#38bdf8" },
+  { id: "testover", name: "testover", url: "https://himanshu-mamgain.github.io/testover", tagline: "Daily DevOps tests from real interview questions", color: "#fb923c" },
 ];
 
 export const appUrl = (id: EcoAppId) => ECOSYSTEM.find((a) => a.id === id)!.url;
